@@ -1,0 +1,1172 @@
+import React, { useState, useEffect } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { supabase } from '../lib/supabase';
+import { Link } from 'react-router-dom';
+import { 
+  ArrowLeft, 
+  Building, 
+  TrendingUp, 
+  Award, 
+  Users,
+  BarChart3,
+  Calendar,
+  Target,
+  Clock,
+  X,
+  Eye,
+  Search,
+  Filter,
+  FileText,
+  Building2,
+  User,
+  Download
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { 
+  BarChart, 
+  Bar, 
+  XAxis, 
+  YAxis, 
+  CartesianGrid, 
+  Tooltip, 
+  PieChart, 
+  Pie, 
+  Cell, 
+  LineChart, 
+  Line, 
+  ResponsiveContainer 
+} from 'recharts';
+
+interface DepartmentStats {
+  department: string;
+  center: string;
+  total_projects: number;
+  completed_projects: number;
+  avg_score: number;
+  success_rate: number;
+  total_members: number;
+}
+
+interface TopPerformer {
+  name: string;
+  department: string;
+  center: string;
+  project_count: number;
+  avg_score: number;
+}
+
+interface Project {
+  id: string;
+  title: string;
+  status: 'pending' | 'approved' | 'rejected' | 'completed';
+  target_score: number;
+  actual_score: number;
+  admin_evaluation?: number;
+  progress: number;
+  start_date: string;
+  end_date: string;
+  created_at: string;
+  users: {
+    center: string;
+    department: string;
+    name: string;
+  };
+}
+
+interface UserDetail {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  department: string;
+  center: string;
+  created_at: string;
+}
+
+interface ProjectFilter {
+  type: 'center' | 'department' | 'user';
+  value: string;
+}
+
+const Statistics: React.FC = () => {
+  const { user: currentUser } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [departmentStats, setDepartmentStats] = useState<DepartmentStats[]>([]);
+  const [topPerformers, setTopPerformers] = useState<TopPerformer[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [users, setUsers] = useState<UserDetail[]>([]);
+  const [activeTab, setActiveTab] = useState<'overview' | 'projects' | 'performance' | 'search'>('overview');
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [overallStats, setOverallStats] = useState({
+    total_projects: 0,
+    total_users: 0,
+    avg_completion_rate: 0,
+    avg_score: 0
+  });
+
+  // 프로젝트 조회 관련 상태
+  const [searchFilter, setSearchFilter] = useState<ProjectFilter>({ type: 'center', value: '' });
+  const [filteredProjects, setFilteredProjects] = useState<Project[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [availableOptions, setAvailableOptions] = useState({
+    centers: [] as string[],
+    departments: [] as string[],
+    users: [] as { name: string; center: string; department: string }[]
+  });
+
+  // 그래프 색상 팔레트
+  const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
+
+  useEffect(() => {
+    fetchAllStats();
+    fetchFilterOptions();
+  }, []);
+
+  const fetchAllStats = async () => {
+    try {
+      await Promise.all([
+        fetchProjects(),
+        fetchUsers(),
+        fetchDepartmentStats(),
+        fetchTopPerformers(),
+        fetchOverallStats()
+      ]);
+    } catch (error) {
+      console.error('Error fetching statistics:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchFilterOptions = async () => {
+    try {
+      const { data: usersData } = await supabase
+        .from('users')
+        .select('name, center, department')
+        .order('center, department, name');
+
+      if (usersData) {
+        const centers = [...new Set(usersData.map(u => u.center))].filter(Boolean);
+        const departments = [...new Set(usersData.map(u => u.department))].filter(Boolean);
+        
+        setAvailableOptions({
+          centers,
+          departments,
+          users: usersData
+        });
+      }
+    } catch (error) {
+      console.error('Error fetching filter options:', error);
+    }
+  };
+
+  const fetchUsers = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error('Error fetching users:', error);
+        setUsers([]);
+      } else {
+        setUsers(data || []);
+      }
+    } catch (error) {
+      console.error('Error fetching users:', error);
+      setUsers([]);
+    }
+  };
+
+  const fetchProjects = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('projects')
+        .select(`
+          *,
+          users:pl_id (
+            name,
+            center,
+            department
+          )
+        `);
+
+      if (error) {
+        console.error('Error fetching projects:', error);
+        setProjects([]);
+      } else {
+        setProjects(data || []);
+      }
+    } catch (error) {
+      console.error('Error fetching projects:', error);
+      setProjects([]);
+    }
+  };
+
+  const fetchDepartmentStats = async () => {
+    try {
+      const { data: projects } = await supabase
+        .from('projects')
+        .select(`
+          status,
+          actual_score,
+          admin_evaluation,
+          users:pl_id (
+            department,
+            center
+          )
+        `);
+
+      const { data: users } = await supabase
+        .from('users')
+        .select('department, center');
+
+      if (projects && users) {
+        const deptMap = new Map<string, DepartmentStats>();
+
+        users.forEach((userItem: any) => {
+          const key = `${userItem.center}-${userItem.department}`;
+          if (!deptMap.has(key)) {
+            deptMap.set(key, {
+              department: userItem.department,
+              center: userItem.center,
+              total_projects: 0,
+              completed_projects: 0,
+              avg_score: 0,
+              success_rate: 0,
+              total_members: 0
+            });
+          }
+          deptMap.get(key)!.total_members++;
+        });
+
+        projects.forEach((project: any) => {
+          if (project.users) {
+            const key = `${project.users.center}-${project.users.department}`;
+            const stats = deptMap.get(key);
+            if (stats) {
+              stats.total_projects++;
+              if (project.status === 'completed') {
+                stats.completed_projects++;
+                // 최종 점수 기준으로 계산
+                const finalScore = project.admin_evaluation > 0 ? project.admin_evaluation : project.actual_score;
+                stats.avg_score += finalScore || 0;
+              }
+            }
+          }
+        });
+
+        const result = Array.from(deptMap.values()).map(stats => ({
+          ...stats,
+          avg_score: stats.completed_projects > 0 
+            ? stats.avg_score / stats.completed_projects 
+            : 0,
+          success_rate: stats.total_projects > 0 
+            ? (stats.completed_projects / stats.total_projects) * 100 
+            : 0
+        }));
+
+        setDepartmentStats(result);
+      }
+    } catch (error) {
+      console.error('Error fetching department stats:', error);
+      setDepartmentStats([]);
+    }
+  };
+
+  const fetchTopPerformers = async () => {
+    try {
+      const { data } = await supabase
+        .from('projects')
+        .select(`
+          actual_score,
+          admin_evaluation,
+          status,
+          users:pl_id (
+            name,
+            department,
+            center
+          )
+        `)
+        .eq('status', 'completed')
+        .gt('actual_score', 0);
+
+      if (data) {
+        const performerMap = new Map<string, { total_score: number; count: number; user: any }>();
+
+        data.forEach((project: any) => {
+          if (project.users) {
+            const userId = project.users.name;
+            const finalScore = project.admin_evaluation > 0 ? project.admin_evaluation : project.actual_score;
+            
+            if (!performerMap.has(userId)) {
+              performerMap.set(userId, { 
+                total_score: 0, 
+                count: 0, 
+                user: project.users 
+              });
+            }
+            const stats = performerMap.get(userId)!;
+            stats.total_score += finalScore;
+            stats.count++;
+          }
+        });
+
+        const result = Array.from(performerMap.entries())
+          .map(([, stats]) => ({
+            name: stats.user.name,
+            department: stats.user.department,
+            center: stats.user.center,
+            project_count: stats.count,
+            avg_score: stats.total_score / stats.count
+          }))
+          .sort((a, b) => b.avg_score - a.avg_score)
+          .slice(0, 10);
+
+        setTopPerformers(result);
+      }
+    } catch (error) {
+      console.error('Error fetching top performers:', error);
+      setTopPerformers([]);
+    }
+  };
+
+  const fetchOverallStats = async () => {
+    try {
+      const [projectsResult, usersResult] = await Promise.all([
+        supabase.from('projects').select('status, actual_score, admin_evaluation'),
+        supabase.from('users').select('id')
+      ]);
+
+      const projects = projectsResult.data || [];
+      const users = usersResult.data || [];
+
+      const completed = projects.filter((p: any) => p.status === 'completed' && p.actual_score > 0);
+      
+      // 최종 점수 기준으로 평균 계산
+      const avgScore = completed.length > 0 
+        ? completed.reduce((sum: number, p: any) => {
+            const finalScore = p.admin_evaluation > 0 ? p.admin_evaluation : p.actual_score;
+            return sum + finalScore;
+          }, 0) / completed.length 
+        : 0;
+
+      setOverallStats({
+        total_projects: projects.length,
+        total_users: users.length,
+        avg_completion_rate: projects.length > 0 ? (completed.length / projects.length) * 100 : 0,
+        avg_score: avgScore
+      });
+    } catch (error) {
+      console.error('Error fetching overall stats:', error);
+      setOverallStats({
+        total_projects: 0,
+        total_users: 0,
+        avg_completion_rate: 0,
+        avg_score: 0
+      });
+    }
+  };
+
+  // 엑셀 다운로드 함수
+  const handleExcelDownload = () => {
+    if (filteredProjects.length === 0) {
+      alert('다운로드할 데이터가 없습니다.');
+      return;
+    }
+
+    // 엑셀 데이터 변환
+    const excelData = filteredProjects.map(project => ({
+      '프로젝트명': project.title,
+      '담당자': project.users?.name || '-',
+      '본부': project.users?.center || '-',
+      '실/센터': project.users?.department || '-',
+      '상태': getStatusText(project.status),
+      '목표점수': project.target_score || '-',
+      '실제점수': project.actual_score || '-',
+      '최종점수': getFinalScore(project) || '-',
+      '진행률': `${project.progress || 0}%`,
+      '시작일': new Date(project.start_date).toLocaleDateString('ko-KR'),
+      '종료일': new Date(project.end_date).toLocaleDateString('ko-KR'),
+      '생성일': new Date(project.created_at).toLocaleDateString('ko-KR')
+    }));
+
+    // 워크북 생성
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(excelData);
+    
+    // 시트 추가
+    XLSX.utils.book_append_sheet(wb, ws, '프로젝트 조회 결과');
+    
+    // 파일명 생성
+    const today = new Date().toISOString().split('T')[0];
+    const filterType = searchFilter.type === 'center' ? '본부' : 
+                      searchFilter.type === 'department' ? '실센터' : '담당자';
+    const fileName = `프로젝트_조회_${filterType}_${searchFilter.value}_${today}.xlsx`;
+    
+    // 다운로드
+    XLSX.writeFile(wb, fileName);
+  };
+
+  // 프로젝트 필터링 함수
+  const handleProjectSearch = async () => {
+    if (!searchFilter.value.trim()) {
+      setFilteredProjects([]);
+      return;
+    }
+
+    setSearchLoading(true);
+    try {
+      let filtered: Project[] = [];
+
+      switch (searchFilter.type) {
+        case 'center':
+          filtered = projects.filter(p => 
+            p.users?.center?.toLowerCase().includes(searchFilter.value.toLowerCase())
+          );
+          break;
+        case 'department':
+          filtered = projects.filter(p => 
+            p.users?.department?.toLowerCase().includes(searchFilter.value.toLowerCase())
+          );
+          break;
+        case 'user':
+          filtered = projects.filter(p => 
+            p.users?.name?.toLowerCase().includes(searchFilter.value.toLowerCase())
+          );
+          break;
+      }
+
+      setFilteredProjects(filtered);
+    } catch (error) {
+      console.error('Error filtering projects:', error);
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  // 상태별 스타일
+  const getStatusStyle = (status: string) => {
+    switch (status) {
+      case 'pending':
+        return 'bg-yellow-100 text-yellow-800';
+      case 'approved':
+        return 'bg-blue-100 text-blue-800';
+      case 'completed':
+        return 'bg-green-100 text-green-800';
+      case 'rejected':
+        return 'bg-red-100 text-red-800';
+      default:
+        return 'bg-gray-100 text-gray-800';
+    }
+  };
+
+  const getStatusText = (status: string) => {
+    switch (status) {
+      case 'pending':
+        return '승인 대기';
+      case 'approved':
+        return '진행 중';
+      case 'completed':
+        return '완료';
+      case 'rejected':
+        return '반려';
+      default:
+        return status;
+    }
+  };
+
+  // 최종 점수 계산 함수 (관리자 평가 우선)
+  const getFinalScore = (project: Project) => {
+    if (project.admin_evaluation && project.admin_evaluation > 0) {
+      return project.admin_evaluation;
+    }
+    return project.actual_score;
+  };
+
+  // 프로젝트 현황 분석
+  const getProjectAnalysis = () => {
+    const statusData = [
+      { name: '승인 대기', value: projects.filter(p => p.status === 'pending').length, color: COLORS[2] },
+      { name: '진행 중', value: projects.filter(p => p.status === 'approved').length, color: COLORS[0] },
+      { name: '완료', value: projects.filter(p => p.status === 'completed').length, color: COLORS[1] },
+      { name: '반려', value: projects.filter(p => p.status === 'rejected').length, color: COLORS[3] }
+    ];
+
+    // 부서별 프로젝트 수
+    const departmentData = projects.reduce((acc, project) => {
+      const dept = project.users?.center || '미분류';
+      acc[dept] = (acc[dept] || 0) + 1;
+      return acc;
+    }, {} as Record<string, number>);
+
+    const departmentChart = Object.entries(departmentData).map(([name, count]) => ({
+      name: name.replace('본부', ''),
+      count
+    }));
+
+    // 월별 프로젝트 생성 현황
+    const monthlyData = projects.reduce((acc, project) => {
+      const month = new Date(project.created_at).toLocaleDateString('ko-KR', { 
+        year: 'numeric', 
+        month: 'short' 
+      });
+      acc[month] = (acc[month] || 0) + 1;
+      return acc;
+    }, {} as Record<string, number>);
+
+    const monthlyChart = Object.entries(monthlyData)
+      .sort(([a], [b]) => new Date(a).getTime() - new Date(b).getTime())
+      .map(([month, count]) => ({ month, count }));
+
+    return { statusData, departmentChart, monthlyChart };
+  };
+
+  // 성과 분석
+  const getPerformanceAnalysis = () => {
+    const completedProjects = projects.filter(p => p.status === 'completed' && p.actual_score > 0);
+    
+    // 부서별 평균 성과 (최종 점수 기준)
+    const deptPerformance = completedProjects.reduce((acc, project) => {
+      const dept = project.users?.center || '미분류';
+      const finalScore = getFinalScore(project);
+      
+      if (!acc[dept]) {
+        acc[dept] = { total: 0, count: 0, projects: [] };
+      }
+      acc[dept].total += finalScore;
+      acc[dept].count += 1;
+      acc[dept].projects.push(project);
+      return acc;
+    }, {} as Record<string, { total: number; count: number; projects: Project[] }>);
+
+    const deptAvgChart = Object.entries(deptPerformance).map(([dept, data]) => ({
+      department: dept.replace('본부', ''),
+      average: Math.round(data.total / data.count),
+      count: data.count
+    }));
+
+    // 성과 등급 분포 (최종 점수 기준)
+    const gradeData = [
+      { 
+        grade: '우수 (90-100)', 
+        count: completedProjects.filter(p => getFinalScore(p) >= 90).length, 
+        color: COLORS[1] 
+      },
+      { 
+        grade: '양호 (80-89)', 
+        count: completedProjects.filter(p => getFinalScore(p) >= 80 && getFinalScore(p) < 90).length, 
+        color: COLORS[0] 
+      },
+      { 
+        grade: '보통 (70-79)', 
+        count: completedProjects.filter(p => getFinalScore(p) >= 70 && getFinalScore(p) < 80).length, 
+        color: COLORS[2] 
+      },
+      { 
+        grade: '미흡 (<70)', 
+        count: completedProjects.filter(p => getFinalScore(p) < 70).length, 
+        color: COLORS[3] 
+      }
+    ];
+
+    return { deptAvgChart, gradeData };
+  };
+
+  const { statusData, departmentChart, monthlyChart } = getProjectAnalysis();
+  const { deptAvgChart, gradeData } = getPerformanceAnalysis();
+
+  // 사용자 상세 모달
+  const UserDetailModal = () => (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-lg max-w-4xl w-full max-h-[80vh] overflow-hidden">
+        <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+          <h3 className="text-lg font-semibold text-gray-900">전체 사용자 상세 현황</h3>
+          <button 
+            onClick={() => setShowUserModal(false)}
+            className="text-gray-400 hover:text-gray-600"
+          >
+            <X className="h-6 w-6" />
+          </button>
+        </div>
+        
+        <div className="p-6 overflow-y-auto max-h-[60vh]">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <div className="bg-blue-50 rounded-lg p-4">
+              <div className="text-blue-600 text-2xl font-bold">{users.length}</div>
+              <div className="text-blue-600 text-sm">총 사용자</div>
+            </div>
+            <div className="bg-green-50 rounded-lg p-4">
+              <div className="text-green-600 text-2xl font-bold">
+                {users.filter(u => u.role === 'admin').length}
+              </div>
+              <div className="text-green-600 text-sm">관리자</div>
+            </div>
+            <div className="bg-purple-50 rounded-lg p-4">
+              <div className="text-purple-600 text-2xl font-bold">
+                {users.filter(u => u.role === 'user').length}
+              </div>
+              <div className="text-purple-600 text-sm">일반 사용자</div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">이름</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">이메일</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">역할</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">부서</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">가입일</th>
+                </tr>
+              </thead>
+              <tbody className="bg-white divide-y divide-gray-200">
+                {users.map((user) => (
+                  <tr key={user.id} className="hover:bg-gray-50">
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                      {user.name}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      {user.email}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
+                        user.role === 'admin' 
+                          ? 'bg-red-100 text-red-800' 
+                          : 'bg-blue-100 text-blue-800'
+                      }`}>
+                        {user.role === 'admin' ? '관리자' : '일반 사용자'}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      <div>{user.center}</div>
+                      <div className="text-xs text-gray-400">{user.department}</div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      {new Date(user.created_at).toLocaleDateString('ko-KR')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-purple-600"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="bg-white shadow-sm border-b">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between py-4">
+            <div className="flex items-center space-x-4">
+              <Link to="/admin" className="flex items-center text-gray-600 hover:text-gray-900">
+                <ArrowLeft className="h-5 w-5 mr-1" />
+                <span className="text-sm">관리자 대시보드</span>
+              </Link>
+              <h1 className="text-2xl font-bold text-purple-600">📊 통계 분석</h1>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        
+        {/* 탭 메뉴 */}
+        <div className="bg-white rounded-lg shadow">
+          <div className="border-b border-gray-200">
+            <nav className="flex space-x-8 px-6">
+              {[
+                { id: 'overview', name: '전체 현황', icon: TrendingUp },
+                { id: 'projects', name: '프로젝트 현황', icon: Calendar },
+                { id: 'performance', name: '성과 분석', icon: Award },
+                { id: 'search', name: '프로젝트 조회', icon: Search }
+              ].map(({ id, name, icon: Icon }) => (
+                <button
+                  key={id}
+                  onClick={() => setActiveTab(id as any)}
+                  className={`flex items-center space-x-2 py-4 px-1 border-b-2 font-medium text-sm ${
+                    activeTab === id
+                      ? 'border-purple-500 text-purple-600'
+                      : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span>{name}</span>
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          <div className="p-6">
+            {/* 전체 현황 */}
+            {activeTab === 'overview' && (
+              <div className="space-y-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  <div className="bg-gradient-to-r from-blue-500 to-blue-600 rounded-lg p-6 text-white">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-blue-100">총 프로젝트</p>
+                        <p className="text-3xl font-bold">{overallStats.total_projects}</p>
+                      </div>
+                      <BarChart3 className="h-12 w-12 text-blue-200" />
+                    </div>
+                  </div>
+                  
+                  <div 
+                    className="bg-gradient-to-r from-green-500 to-green-600 rounded-lg p-6 text-white cursor-pointer hover:from-green-600 hover:to-green-700 transition-all"
+                    onClick={() => setShowUserModal(true)}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-green-100">총 사용자</p>
+                        <p className="text-3xl font-bold">{overallStats.total_users}</p>
+                      </div>
+                      <div className="flex flex-col items-center">
+                        <Users className="h-10 w-10 text-green-200" />
+                        <Eye className="h-4 w-4 text-green-200 mt-1" />
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div className="bg-gradient-to-r from-purple-500 to-purple-600 rounded-lg p-6 text-white">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-purple-100">완료율</p>
+                        <p className="text-3xl font-bold">{overallStats.avg_completion_rate.toFixed(1)}%</p>
+                      </div>
+                      <TrendingUp className="h-12 w-12 text-purple-200" />
+                    </div>
+                  </div>
+                  
+                  <div className="bg-gradient-to-r from-yellow-500 to-yellow-600 rounded-lg p-6 text-white">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-yellow-100">평균 점수</p>
+                        <p className="text-3xl font-bold">{overallStats.avg_score.toFixed(1)}</p>
+                      </div>
+                      <Award className="h-12 w-12 text-yellow-200" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 부서별 통계 테이블 */}
+                <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                  <div className="px-6 py-4 border-b border-gray-200">
+                    <h3 className="text-lg font-semibold text-gray-900">부서별 상세 현황</h3>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-gray-200">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">부서</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">총 프로젝트</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">완료 프로젝트</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">성공률</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">평균 점수</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">구성원 수</th>
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white divide-y divide-gray-200">
+                        {departmentStats.map((dept, index) => (
+                          <tr key={index} className="hover:bg-gray-50">
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              <div>
+                                <div className="text-sm font-medium text-gray-900">{dept.center}</div>
+                                <div className="text-sm text-gray-500">{dept.department}</div>
+                              </div>
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{dept.total_projects}</td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{dept.completed_projects}</td>
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
+                                dept.success_rate >= 80 ? 'bg-green-100 text-green-800' :
+                                dept.success_rate >= 60 ? 'bg-yellow-100 text-yellow-800' :
+                                'bg-red-100 text-red-800'
+                              }`}>
+                                {dept.success_rate.toFixed(1)}%
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{dept.avg_score.toFixed(1)}</td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{dept.total_members}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 프로젝트 현황 */}
+            {activeTab === 'projects' && (
+              <div className="space-y-8">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  {/* 프로젝트 상태 분포 파이차트 */}
+                  <div className="bg-gray-50 rounded-lg p-6">
+                    <h3 className="text-lg font-semibold mb-4">📊 프로젝트 상태 분포</h3>
+                    <ResponsiveContainer width="100%" height={300}>
+                      <PieChart>
+                        <Pie
+                          data={statusData}
+                          cx="50%"
+                          cy="50%"
+                          outerRadius={100}
+                          dataKey="value"
+                          label={({ name, value }) => `${name}: ${value}`}
+                        >
+                          {statusData.map((entry, index) => (
+                            <Cell key={`cell-${index}`} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  {/* 부서별 프로젝트 수 */}
+                  <div className="bg-gray-50 rounded-lg p-6">
+                    <h3 className="text-lg font-semibold mb-4">🏢 부서별 프로젝트 수</h3>
+                    <ResponsiveContainer width="100%" height={300}>
+                      <BarChart data={departmentChart}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="name" />
+                        <YAxis />
+                        <Tooltip />
+                        <Bar dataKey="count" fill={COLORS[0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* 월별 프로젝트 생성 현황 */}
+                <div className="bg-gray-50 rounded-lg p-6">
+                  <h3 className="text-lg font-semibold mb-4">📅 월별 프로젝트 생성 현황</h3>
+                  <ResponsiveContainer width="100%" height={300}>
+                    <LineChart data={monthlyChart}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="month" />
+                      <YAxis />
+                      <Tooltip />
+                      <Line type="monotone" dataKey="count" stroke={COLORS[1]} strokeWidth={3} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            {/* 성과 분석 */}
+            {activeTab === 'performance' && (
+              <div className="space-y-8">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  {/* 부서별 평균 성과 */}
+                  <div className="bg-gray-50 rounded-lg p-6">
+                    <h3 className="text-lg font-semibold mb-4">🏆 부서별 평균 성과</h3>
+                    <ResponsiveContainer width="100%" height={300}>
+                      <BarChart data={deptAvgChart}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="department" />
+                        <YAxis />
+                        <Tooltip />
+                        <Bar dataKey="average" fill={COLORS[1]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  {/* 성과 등급 분포 */}
+                  <div className="bg-gray-50 rounded-lg p-6">
+                    <h3 className="text-lg font-semibold mb-4">📈 성과 등급 분포</h3>
+                    <ResponsiveContainer width="100%" height={300}>
+                      <PieChart>
+                        <Pie
+                          data={gradeData}
+                          cx="50%"
+                          cy="50%"
+                          outerRadius={100}
+                          dataKey="count"
+                          label={({ grade, count }) => `${grade}: ${count}명`}
+                        >
+                          {gradeData.map((entry, index) => (
+                            <Cell key={`cell-${index}`} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* 우수 성과자 */}
+                {topPerformers.length > 0 && (
+                  <div className="bg-gray-50 rounded-lg p-6">
+                    <h3 className="text-lg font-semibold mb-4">🌟 우수 성과자 TOP 10</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {topPerformers.map((performer, index) => (
+                        <div key={index} className="bg-white rounded-lg p-4 border border-gray-200 hover:shadow-md transition-shadow">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-3">
+                              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white font-bold ${
+                                index === 0 ? 'bg-yellow-500' : 
+                                index === 1 ? 'bg-gray-400' : 
+                                index === 2 ? 'bg-orange-600' : 'bg-blue-500'
+                              }`}>
+                                {index + 1}
+                              </div>
+                              <div>
+                                <div className="font-semibold text-gray-900">{performer.name}</div>
+                                <div className="text-sm text-gray-600">{performer.center} {performer.department}</div>
+                                <div className="text-xs text-gray-500">프로젝트 {performer.project_count}개</div>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className="text-2xl font-bold text-green-600">{performer.avg_score.toFixed(1)}</div>
+                              <div className="text-xs text-gray-500">평균 점수</div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 프로젝트 조회 */}
+            {activeTab === 'search' && (
+              <div className="space-y-6">
+                {/* 검색 필터 */}
+                <div className="bg-gray-50 rounded-lg p-6">
+                  <h3 className="text-lg font-semibold mb-4 flex items-center">
+                    <Filter className="h-5 w-5 mr-2" />
+                    프로젝트 조회 필터
+                  </h3>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* 조회 기준 선택 */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">조회 기준</label>
+                      <select
+                        value={searchFilter.type}
+                        onChange={(e) => setSearchFilter({ ...searchFilter, type: e.target.value as any })}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      >
+                        <option value="center">본부 기준</option>
+                        <option value="department">실/센터 기준</option>
+                        <option value="user">담당자 기준</option>
+                      </select>
+                    </div>
+
+                    {/* 검색값 입력/선택 */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        {searchFilter.type === 'center' && '본부명'}
+                        {searchFilter.type === 'department' && '실/센터명'}
+                        {searchFilter.type === 'user' && '담당자명'}
+                      </label>
+                      {searchFilter.type === 'center' ? (
+                        <select
+                          value={searchFilter.value}
+                          onChange={(e) => setSearchFilter({ ...searchFilter, value: e.target.value })}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        >
+                          <option value="">전체 본부</option>
+                          {availableOptions.centers.map(center => (
+                            <option key={center} value={center}>{center}</option>
+                          ))}
+                        </select>
+                      ) : searchFilter.type === 'department' ? (
+                        <select
+                          value={searchFilter.value}
+                          onChange={(e) => setSearchFilter({ ...searchFilter, value: e.target.value })}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        >
+                          <option value="">전체 실/센터</option>
+                          {availableOptions.departments.map(dept => (
+                            <option key={dept} value={dept}>{dept}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <select
+                          value={searchFilter.value}
+                          onChange={(e) => setSearchFilter({ ...searchFilter, value: e.target.value })}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        >
+                          <option value="">전체 담당자</option>
+                          {availableOptions.users.map(user => (
+                            <option key={user.name} value={user.name}>
+                              {user.name} ({user.center} {user.department})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    {/* 검색 버튼 */}
+                    <div className="flex items-end">
+                      <button
+                        onClick={handleProjectSearch}
+                        disabled={searchLoading}
+                        className="w-full bg-purple-600 text-white px-4 py-2 rounded-md hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-50 flex items-center justify-center"
+                      >
+                        {searchLoading ? (
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                        ) : (
+                          <>
+                            <Search className="h-4 w-4 mr-2" />
+                            조회
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 검색 결과 */}
+                {filteredProjects.length > 0 && (
+                  <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+                    <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                      <h3 className="text-lg font-semibold text-gray-900">
+                        검색 결과 ({filteredProjects.length}개)
+                      </h3>
+                      <div className="flex items-center space-x-2">
+                        <button
+                          onClick={handleExcelDownload}
+                          className="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 flex items-center space-x-2"
+                        >
+                          <Download className="h-4 w-4" />
+                          <span>엑셀 다운로드</span>
+                        </button>
+                      </div>
+                    </div>
+                    
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-gray-200">
+                        <thead className="bg-gray-50">
+                          <tr>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">프로젝트명</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">담당자</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">소속</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">상태</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">목표점수</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">실제점수</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">최종점수</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">진행률</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">기간</th>
+                          </tr>
+                        </thead>
+                        <tbody className="bg-white divide-y divide-gray-200">
+                          {filteredProjects.map((project) => (
+                            <tr key={project.id} className="hover:bg-gray-50">
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="text-sm font-medium text-gray-900">{project.title}</div>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="text-sm text-gray-900">{project.users?.name || '-'}</div>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="text-sm text-gray-900">{project.users?.center || '-'}</div>
+                                <div className="text-xs text-gray-500">{project.users?.department || '-'}</div>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getStatusStyle(project.status)}`}>
+                                  {getStatusText(project.status)}
+                                </span>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                {project.target_score || '-'}
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                {project.actual_score || '-'}
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <span className={`text-sm font-semibold ${
+                                  getFinalScore(project) >= 90 ? 'text-green-600' :
+                                  getFinalScore(project) >= 80 ? 'text-blue-600' :
+                                  getFinalScore(project) >= 70 ? 'text-yellow-600' :
+                                  'text-red-600'
+                                }`}>
+                                  {getFinalScore(project) || '-'}
+                                  {project.admin_evaluation && project.admin_evaluation > 0 && (
+                                    <span className="ml-1 text-xs text-purple-600">(관리자)</span>
+                                  )}
+                                </span>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="flex items-center">
+                                  <div className="w-16 bg-gray-200 rounded-full h-2 mr-2">
+                                    <div 
+                                      className="bg-purple-600 h-2 rounded-full" 
+                                      style={{ width: `${project.progress || 0}%` }}
+                                    ></div>
+                                  </div>
+                                  <span className="text-xs text-gray-600">{project.progress || 0}%</span>
+                                </div>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <div>{new Date(project.start_date).toLocaleDateString('ko-KR')}</div>
+                                <div className="text-xs">~ {new Date(project.end_date).toLocaleDateString('ko-KR')}</div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* 검색 결과가 없을 때 */}
+                {searchFilter.value && !searchLoading && filteredProjects.length === 0 && (
+                  <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+                    <div className="text-gray-400 mb-4">
+                      <Search className="h-12 w-12 mx-auto" />
+                    </div>
+                    <h3 className="text-lg font-medium text-gray-900 mb-2">검색 결과가 없습니다</h3>
+                    <p className="text-gray-500">다른 조건으로 검색해보세요.</p>
+                  </div>
+                )}
+
+                {/* 초기 상태 */}
+                {!searchFilter.value && (
+                  <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
+                    <div className="text-gray-400 mb-4">
+                      <div className="flex justify-center space-x-4">
+                        <Building2 className="h-8 w-8" />
+                        <Building className="h-8 w-8" />
+                        <User className="h-8 w-8" />
+                      </div>
+                    </div>
+                    <h3 className="text-lg font-medium text-gray-900 mb-2">프로젝트 조회</h3>
+                    <p className="text-gray-500 mb-4">
+                      본부, 실/센터, 또는 담당자를 기준으로 프로젝트를 조회할 수 있습니다.
+                    </p>
+                    <div className="text-sm text-gray-400">
+                      <p>• 본부 기준: 해당 본부의 모든 프로젝트 조회</p>
+                      <p>• 실/센터 기준: 특정 실/센터의 프로젝트 조회</p>
+                      <p>• 담당자 기준: 특정 담당자의 프로젝트 조회</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 사용자 상세 모달 */}
+      {showUserModal && <UserDetailModal />}
+    </div>
+  );
+};
+
+export default Statistics;
