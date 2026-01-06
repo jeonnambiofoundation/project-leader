@@ -1,0 +1,247 @@
+table_name,ordinal_position,column_name,data_type,is_nullable,column_default
+appeals,1,id,uuid,NO,gen_random_uuid()
+appeals,2,created_at,timestamp with time zone,NO,now()
+appeals,3,updated_at,timestamp with time zone,NO,now()
+appeals,4,user_id,uuid,NO,null
+appeals,5,user_name,text,NO,null
+appeals,6,user_level,integer,NO,null
+appeals,7,project_id,uuid,NO,null
+appeals,8,project_name,text,NO,null
+appeals,9,appeal_content,text,NO,null
+appeals,10,first_evaluation_score,numeric,YES,null
+appeals,11,adjustment_score,numeric,YES,null
+appeals,12,adjustment_points,numeric,YES,null
+appeals,13,final_score,numeric,YES,null
+appeals,14,final_grade,text,YES,null
+appeals,15,status,text,NO,'submitted'::text
+appeals,16,reviewed_by,uuid,YES,null
+appeals,17,reviewed_at,timestamp with time zone,YES,null
+appeals,18,admin_response,text,YES,null
+appeals,19,is_active,boolean,NO,true
+applications,1,id,uuid,NO,gen_random_uuid()
+applications,2,name,character varying,NO,null
+applications,3,email,character varying,NO,null
+applications,4,phone,character varying,YES,null
+applications,5,status,character varying,YES,'pending'::character varying
+applications,6,created_at,timestamp with time zone,YES,now()
+applications,7,updated_at,timestamp with time zone,YES,now()
+comment_files,1,id,uuid,NO,gen_random_uuid()
+comment_files,2,comment_id,uuid,YES,null
+comment_files,3,reply_id,uuid,YES,null
+comment_files,4,file_name,text,NO,null
+comment_files,5,file_type,text,NO,null
+comment_files,6,file_size,bigint,YES,null
+comment_files,7,file_url,text,NO,null
+comment_files,8,storage_path,text,NO,null
+comment_files,9,created_at,timestamp with time zone,YES,now()
+comment_replies,1,id,uuid,NO,gen_random_uuid()
+comment_replies,2,comment_id,uuid,YES,null
+comment_replies,3,author_id,uuid,YES,null
+comment_replies,4,content,text,NO,null
+comment_replies,5,created_at,timestamp with time zone,YES,now()
+comment_replies,6,updated_at,timestamp with time zone,YES,now()
+evaluation_budget_settings,1,id,uuid,NO,uuid_generate_v4()
+evaluation_budget_settings,2,role_level,integer,NO,null
+evaluation_budget_settings,3,points_per_person,integer,NO,null
+evaluation_budget_settings,4,special_email,character varying,YES,null
+evaluation_budget_settings,5,special_points,integer,YES,null
+evaluation_budget_settings,6,description,text,YES,null
+evaluation_budget_settings,7,created_at,timestamp without time zone,YES,now()
+evaluation_budget_settings,8,updated_at,timestamp without time zone,YES,now()
+evaluation_config,1,id,smallint,NO,1
+evaluation_config,2,s_min,numeric,NO,95
+evaluation_config,3,a_min,numeric,NO,85
+evaluation_config,4,min_reviewers,integer,NO,3
+evaluation_config,5,rounding,text,NO,'HALF_UP'::text
+evaluation_config,6,created_at,timestamp with time zone,NO,now()
+evaluation_config,7,updated_at,timestamp with time zone,NO,now()
+evaluation_report_items,1,id,uuid,NO,uuid_generate_v4()
+evaluation_report_items,2,report_id,uuid,NO,null
+evaluation_report_items,3,target_user_name,text,YES,null
+evaluation_report_items,4,project_id,uuid,NO,null
+evaluation_report_items,5,project_title,text,NO,null
+evaluation_report_items,6,evaluation_table,text,NO,null
+evaluation_report_items,7,evaluation_id,uuid,NO,null
+evaluation_report_items,8,score,integer,NO,null
+evaluation_report_items,9,comment,text,YES,null
+evaluation_report_items,10,created_at,timestamp with time zone,YES,now()
+evaluation_reports,1,id,uuid,NO,uuid_generate_v4()
+evaluation_reports,2,session_id,uuid,NO,null
+evaluation_reports,3,evaluator_id,uuid,NO,null
+evaluation_reports,4,evaluator_level,integer,NO,null
+evaluation_reports,5,evaluator_name,text,NO,null
+evaluation_reports,6,evaluator_department,text,YES,null
+evaluation_reports,7,evaluator_center,text,YES,null
+evaluation_reports,8,year,integer,NO,null
+evaluation_reports,9,report_type,text,NO,null
+evaluation_reports,10,status,text,YES,'draft'::text
+evaluation_reports,11,rejection_reason,text,YES,null
+evaluation_reports,12,created_at,timestamp with time zone,YES,now()
+evaluation_reports,13,submitted_at,timestamp with time zone,YES,null
+evaluation_reports,14,reviewed_at,timestamp with time zone,YES,null
+evaluation_reports,15,reviewer_id,uuid,YES,null
+evaluation_sessions,1,id,uuid,NO,gen_random_uuid()
+evaluation_sessions,2,name,text,NO,null
+evaluation_sessions,3,year,integer,NO,null
+evaluation_sessions,4,start_at,timestamp with time zone,YES,null
+evaluation_sessions,5,end_at,timestamp with time zone,YES,null
+evaluation_sessions,6,is_open,boolean,NO,true
+evaluation_sessions,7,is_finalized,boolean,NO,false
+evaluation_sessions,8,finalized_at,timestamp with time zone,YES,null
+evaluation_sessions,9,created_at,timestamp with time zone,NO,now()
+evaluation_sessions,10,updated_at,timestamp with time zone,NO,now()
+evaluation_sessions,11,session_type,character varying,YES,'grade'::character varying
+evaluation_sessions,12,phase,integer,YES,1
+evaluation_sessions,13,parent_session_id,uuid,YES,null
+evaluation_sessions,14,phase_1_completed,boolean,YES,false
+evaluation_sessions,15,phase_1_completed_at,timestamp without time zone,YES,null
+evaluation_sessions,16,pass_score_used,integer,YES,null
+evaluation_sessions,17,is_results_public,boolean,YES,false
+evaluation_stats,1,application_id,uuid,YES,null
+evaluation_stats,2,name,character varying,YES,null
+evaluation_stats,3,email,character varying,YES,null
+evaluation_stats,4,phone,character varying,YES,null
+evaluation_stats,5,status,character varying,YES,null
+evaluation_stats,6,created_at,timestamp with time zone,YES,null
+evaluation_stats,7,score,integer,YES,null
+evaluation_stats,8,comment,text,YES,null
+evaluation_stats,9,evaluated_at,timestamp with time zone,YES,null
+evaluation_stats,10,last_updated,timestamp with time zone,YES,null
+evaluation_stats,11,evaluator_email,character varying,YES,null
+evaluations,1,id,uuid,NO,gen_random_uuid()
+evaluations,2,application_id,uuid,NO,null
+evaluations,3,evaluator_id,uuid,NO,null
+evaluations,4,score,integer,NO,null
+evaluations,5,comment,text,YES,null
+evaluations,6,created_at,timestamp with time zone,YES,now()
+evaluations,7,updated_at,timestamp with time zone,YES,now()
+health_heartbeat,1,id,bigint,NO,null
+health_heartbeat,2,ts,timestamp with time zone,YES,now()
+leadership_evaluations,1,id,uuid,NO,gen_random_uuid()
+leadership_evaluations,2,user_id,uuid,NO,null
+leadership_evaluations,3,evaluator_id,uuid,NO,null
+leadership_evaluations,4,workload_management,integer,YES,0
+leadership_evaluations,5,overtime_management,integer,YES,0
+leadership_evaluations,6,safety_management,integer,YES,0
+leadership_evaluations,7,integrity_management,integer,YES,0
+leadership_evaluations,8,ai_education,integer,YES,0
+leadership_evaluations,9,created_at,timestamp with time zone,YES,now()
+leadership_evaluations,10,updated_at,timestamp with time zone,YES,now()
+project_categories,1,id,uuid,NO,gen_random_uuid()
+project_categories,2,name,character varying,NO,null
+project_categories,3,description,text,YES,null
+project_categories,4,color,character varying,YES,'#3B82F6'::character varying
+project_categories,5,sort_order,integer,YES,0
+project_categories,6,is_active,boolean,YES,true
+project_categories,7,created_at,timestamp with time zone,YES,now()
+project_categories,8,updated_at,timestamp with time zone,YES,now()
+project_categories,9,min_level,integer,YES,1
+project_comments,1,id,uuid,NO,gen_random_uuid()
+project_comments,2,project_id,uuid,YES,null
+project_comments,3,author_id,uuid,YES,null
+project_comments,4,content,text,NO,null
+project_comments,5,created_at,timestamp with time zone,YES,now()
+project_comments,6,updated_at,timestamp with time zone,YES,now()
+project_evaluations,1,id,uuid,NO,gen_random_uuid()
+project_evaluations,2,project_id,uuid,NO,null
+project_evaluations,3,evaluator_id,uuid,NO,null
+project_evaluations,4,score,integer,NO,null
+project_evaluations,5,comment,text,YES,null
+project_evaluations,6,created_at,timestamp with time zone,YES,now()
+project_evaluations,7,updated_at,timestamp with time zone,YES,now()
+project_evaluations,8,session_id,uuid,YES,null
+project_members,1,id,uuid,NO,gen_random_uuid()
+project_members,2,project_id,uuid,NO,null
+project_members,3,user_id,uuid,NO,null
+project_members,4,role,text,NO,'member'::text
+project_members,5,contribution_weight,numeric,NO,1.0
+project_members,6,created_at,timestamp with time zone,YES,now()
+project_members,7,personal_weight,numeric,YES,0.00
+project_notifications,1,id,uuid,NO,gen_random_uuid()
+project_notifications,2,user_id,uuid,YES,null
+project_notifications,3,project_id,uuid,YES,null
+project_notifications,4,comment_id,uuid,YES,null
+project_notifications,5,reply_id,uuid,YES,null
+project_notifications,6,type,text,NO,null
+project_notifications,7,message,text,NO,null
+project_notifications,8,read,boolean,YES,false
+project_notifications,9,created_at,timestamp with time zone,YES,now()
+project_results,1,id,uuid,NO,gen_random_uuid()
+project_results,2,project_id,uuid,NO,null
+project_results,3,session_id,uuid,NO,null
+project_results,4,avg_score,numeric,YES,null
+project_results,5,reviewer_count,integer,NO,0
+project_results,6,final_grade,character varying,YES,null
+project_results,7,finalized_at,timestamp with time zone,YES,null
+project_results,8,notes,text,YES,null
+project_results,9,created_at,timestamp with time zone,NO,now()
+project_results,10,updated_at,timestamp with time zone,NO,now()
+project_results,11,phase,integer,YES,1
+project_results,12,is_results_public,boolean,YES,false
+project_scores,1,id,uuid,NO,gen_random_uuid()
+project_scores,2,project_id,uuid,NO,null
+project_scores,3,session_id,uuid,NO,null
+project_scores,4,reviewer_id,uuid,NO,null
+project_scores,5,score_total,numeric,NO,null
+project_scores,6,comment,text,YES,null
+project_scores,7,detail,jsonb,YES,null
+project_scores,8,status,text,NO,'submitted'::text
+project_scores,9,submitted_at,timestamp with time zone,NO,now()
+project_scores,10,updated_at,timestamp with time zone,NO,now()
+projects,1,id,uuid,NO,gen_random_uuid()
+projects,2,title,text,NO,null
+projects,3,description,text,NO,null
+projects,4,pl_id,uuid,NO,null
+projects,5,start_date,date,NO,null
+projects,6,end_date,date,NO,null
+projects,7,progress,integer,NO,0
+projects,8,status,text,NO,'pending'::text
+projects,10,actual_score,integer,NO,0
+projects,11,admin_evaluation,integer,NO,0
+projects,12,created_at,timestamp with time zone,YES,now()
+projects,13,updated_at,timestamp with time zone,YES,now()
+projects,14,category_id,uuid,YES,null
+projects,15,target_grade,character varying,NO,'A'::character varying
+projects,16,target_score,integer,NO,100
+projects,17,result_grade,character varying,YES,null
+projects,18,evaluation_status,character varying,YES,'not_started'::character varying
+projects,19,performance_file_url,text,YES,null
+projects,20,performance_file_name,text,YES,null
+projects,21,performance_file_size,integer,YES,null
+projects,22,performance_file_uploaded_at,timestamp with time zone,YES,null
+system_settings,1,id,integer,NO,nextval('system_settings_id_seq'::regclass)
+system_settings,2,setting_key,character varying,NO,null
+system_settings,3,setting_value,text,YES,null
+system_settings,4,description,text,YES,null
+system_settings,5,is_active,boolean,YES,true
+system_settings,6,created_at,timestamp with time zone,YES,now()
+system_settings,7,updated_at,timestamp with time zone,YES,now()
+user_evaluations,1,id,uuid,NO,uuid_generate_v4()
+user_evaluations,2,user_id,uuid,NO,null
+user_evaluations,3,reviewer_id,uuid,NO,null
+user_evaluations,4,session_id,uuid,NO,null
+user_evaluations,5,phase,integer,NO,null
+user_evaluations,6,score,integer,NO,null
+user_evaluations,7,comment,text,YES,null
+user_evaluations,8,reason,text,YES,'프로젝트 미등록'::text
+user_evaluations,9,created_at,timestamp with time zone,YES,now()
+user_evaluations,10,updated_at,timestamp with time zone,YES,now()
+user_roles,1,id,uuid,NO,gen_random_uuid()
+user_roles,2,user_id,uuid,NO,null
+user_roles,3,role,character varying,NO,'user'::character varying
+user_roles,4,created_at,timestamp with time zone,YES,now()
+user_weight_summary,1,user_id,uuid,YES,null
+user_weight_summary,2,name,text,YES,null
+user_weight_summary,3,email,text,YES,null
+user_weight_summary,4,total_weight,numeric,YES,null
+user_weight_summary,5,project_count,bigint,YES,null
+user_weight_summary,6,available_weight,numeric,YES,null
+users,1,id,uuid,NO,auth.uid()
+users,2,email,text,NO,null
+users,3,name,text,NO,null
+users,4,role,text,NO,'user'::text
+users,5,department,text,NO,null
+users,6,center,text,NO,null
+users,7,created_at,timestamp with time zone,YES,now()
+users,8,updated_at,timestamp with time zone,YES,now()
+users,9,level,smallint,NO,1
